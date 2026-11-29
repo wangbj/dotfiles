@@ -31,9 +31,10 @@
 (setq package-user-dir (expand-file-name "elpa" user-emacs-directory))
 
 ; list the packages you want
-(setq package-list '(auctex company flycheck lsp-ui magit forge dap-mode which-key
-                     lsp-mode lsp-haskell rustic use-package
-                     ivy lsp-ivy lsp-treemacs exec-path-from-shell))
+; (use-package and which-key are built into Emacs 30+, so they're not listed)
+(setq package-list '(auctex company flycheck lsp-ui magit forge dap-mode
+                     lsp-mode lsp-haskell rustic
+                     lsp-treemacs exec-path-from-shell))
 
 (add-to-list 'package-archives
              '("melpa" . "https://melpa.org/packages/") t)
@@ -135,11 +136,11 @@
 (add-hook 'haskell-mode-hook 'interactive-haskell-mode)
 
 (use-package lsp-ui :commands lsp-ui-mode)
-(use-package lsp-ivy :commands lsp-ivy-workspace-symbol)
 (use-package lsp-treemacs :commands lsp-treemacs-errors-list)
 (use-package dap-mode :defer t)
 
 (use-package which-key
+  :ensure nil   ; built in since Emacs 30
   :config
   (which-key-mode))
 
