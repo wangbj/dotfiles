@@ -110,8 +110,10 @@
 (use-package corfu
   :custom
   (corfu-auto t)                     ; pop up while typing
-  (corfu-auto-delay 0.2)
-  (corfu-auto-prefix 2)
+  (corfu-auto-delay 0.5)             ; wait half a second after you stop typing
+  (corfu-auto-prefix 3)              ; ...and only after 3 characters
+  (corfu-preselect 'prompt)          ; nothing selected: RET is a newline, TAB/arrows pick
+  (corfu-on-exact-match nil)         ; never insert a lone match by itself
   (corfu-cycle t)
   (corfu-popupinfo-delay '(0.5 . 0.2))
   :init
