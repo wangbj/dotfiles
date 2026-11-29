@@ -1,5 +1,11 @@
 ;;; init.el --- emacs init.el
 
+;; Work around libgccjit miscalculating the macOS version
+(when (eq system-type 'darwin)
+  (setenv "MACOSX_DEPLOYMENT_TARGET"
+          (or (getenv "MACOSX_DEPLOYMENT_TARGET")
+              (string-trim (shell-command-to-string "sw_vers -productVersion")))))
+
 ;;; Commentary:
 ;;; Emacs init file
 
@@ -59,19 +65,50 @@
 
 ;; magit
 (global-set-key (kbd "C-x g") 'magit-status)
-(global-set-key (kbd "C-x M-g") 'magit-dispatch-popup)
+(global-set-key (kbd "C-x M-g") 'magit-dispatch)   ; magit-dispatch-popup was removed
+
+;;;; ---------------------------------------------------------------------------
+;;;; Project detection: Cargo.toml marks a project root too, not just .git
+;;;; (Emacs 29+; harmless on older versions)
+;;;; ---------------------------------------------------------------------------
+
+(with-eval-after-load 'project
+  (setq project-vc-extra-root-markers '("Cargo.toml")))
+
+;;;; ---------------------------------------------------------------------------
+;;;; LSP: start only inside real projects, never show the import-root dialog
+;;;; ---------------------------------------------------------------------------
+
+(defun my/lsp-maybe ()
+  "Start LSP only for files inside a project. No prompt, no warning otherwise."
+  (when (and buffer-file-name (project-current))
+    (lsp-deferred)))
+
+(defun my/lsp-clear-blocklist ()
+  "Remove every folder from lsp-mode's blocklist (undoes old 'd' answers)."
+  (interactive)
+  (require 'lsp-mode)
+  (let ((session (lsp-session)))
+    (setf (lsp-session-folders-blocklist session) nil)
+    (lsp--persist-session session)
+    (message "LSP blocklist cleared.")))
 
 (use-package lsp-mode
-  :hook ((rustic-mode . lsp)
-         (python-mode . lsp)
-         (haskell-mode . lsp)
-         (haskell-literate-mode . lsp)
-         (c-mode . lsp)
-         (c++-mode . lsp)
-         (objc-mode . lsp)
-         (go-mode . lsp)
+  :hook ((rustic-mode . my/lsp-maybe)
+         (python-mode . my/lsp-maybe)
+         (haskell-mode . my/lsp-maybe)
+         (haskell-literate-mode . my/lsp-maybe)
+         (c-mode . my/lsp-maybe)
+         (c++-mode . my/lsp-maybe)
+         (objc-mode . my/lsp-maybe)
+         (go-mode . my/lsp-maybe)
          (lsp-mode . lsp-enable-which-key-integration))
-  :commands lsp
+  :commands (lsp lsp-deferred)
+  :init
+  ;; Accept the detected project root silently -- no i/I/./d/n dialog.
+  (setq lsp-auto-guess-root t)
+  ;; Don't nag about installing servers.
+  (setq lsp-enable-suggest-server-download nil)
   :config
   (setq lsp-idle-delay 0.500)
   )
@@ -87,16 +124,23 @@
   :config
   (which-key-mode))
 
+;; Project-wide diagnostics count in the modeline
+;; (lsp-diagnostics-modeline-* were renamed to lsp-modeline-diagnostics-*)
 (with-eval-after-load 'lsp-mode
-  (setq lsp-diagnostics-modeline-scope :project)
-  (add-hook 'lsp-managed-mode-hook 'lsp-diagnostics-modeline-mode))
+  (setq lsp-modeline-diagnostics-enable t)
+  (setq lsp-modeline-diagnostics-scope :workspace))
 
 ;; Rustic, LSP
 (require 'rustic)
 
+;; Rustic normally starts LSP by itself; let my/lsp-maybe (above) do it instead
+;; so it gets the same project check as every other language.
+(setq rustic-lsp-setup-p nil)
 ;; (setq rustic-lsp-client nil)
 (setq rustic-lsp-server 'rust-analyzer)
-(setq lsp-rust-analyzer-server-command '("~/.cargo/bin/rust-analyzer"))
+;; expand ~ explicitly; the server command is not run through a shell
+(setq lsp-rust-analyzer-server-command
+      (list (expand-file-name "~/.cargo/bin/rust-analyzer")))
 (setq rustic-format-on-save t)
 ;; (push 'rustic-clippy flycheck-checkers)
 ;; (remove-hook 'rustic-mode-hook 'flycheck-mode)
@@ -104,7 +148,7 @@
 ;; Set up AUCTeX and connect it to lsp-mode
 (use-package tex
   :ensure auctex
-  :hook ((LaTeX-mode . lsp-deferred)
+  :hook ((LaTeX-mode . my/lsp-maybe)
          (LaTeX-mode . turn-on-reftex))
   :config
   ;; Recommended AUCTeX settings for parsing documents
@@ -123,7 +167,8 @@
  ;; If you edit it by hand, you could mess it up, so be careful.
  ;; Your init file should contain only one such instance.
  ;; If there is more than one, they won't work right.
- '(package-selected-packages nil))
+ '(package-selected-packages
+   '(auctex company dap-mode flycheck forge lsp-haskell lsp-ui rustic)))
 (custom-set-faces
  ;; custom-set-faces was added by Custom.
  ;; If you edit it by hand, you could mess it up, so be careful.
