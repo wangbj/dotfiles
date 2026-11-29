@@ -180,8 +180,117 @@
 ;;;; Languages
 ;;;; ===========================================================================
 
-;; Rust: built-in rust-ts-mode, no package needed.
-;; Build/run with C-x p c (project-compile), e.g. "cargo run".
+;;;; ---------------------------------------------------------------------------
+;;;; Rust: built-in rust-ts-mode + a small cargo menu on C-c c
+;;;; ---------------------------------------------------------------------------
+;;   C-c c       cargo menu (build, check, test, clippy, run, ...)
+;;   C-x p c     any command you type, from the project root
+;;   g           (in *compilation*) run the same command again
+;;   M-g n/p     jump to next/previous compiler error
+
+(require 'transient)
+(require 'project)
+
+(setq compilation-ask-about-save nil      ; save modified buffers before compiling
+      compilation-scroll-output 'first-error)
+
+;; Show cargo's colors instead of raw escape codes (which also hide the
+;; error locations from next-error).
+(add-hook 'compilation-filter-hook #'ansi-color-compilation-filter)
+
+;; Let next-error / M-g n jump to rustc's "--> src/main.rs:4:5" locations.
+(with-eval-after-load 'compile
+  (unless (assq 'cargo compilation-error-regexp-alist-alist)
+    (add-to-list 'compilation-error-regexp-alist-alist
+                 '(cargo "^ *--> \\([^:\n]+\\):\\([0-9]+\\):\\([0-9]+\\)" 1 2 3))
+    (add-to-list 'compilation-error-regexp-alist 'cargo)))
+
+(defun my/cargo--root ()
+  "Root directory of the current project."
+  (project-root (project-current t)))
+
+(defun my/cargo (args)
+  "Run `cargo ARGS' from the project root in a *compilation* buffer."
+  (let ((default-directory (my/cargo--root)))
+    (compile (concat "cargo " args))))
+
+(defun my/cargo--bins ()
+  "Names of the binary targets in the current Cargo project."
+  (let ((default-directory (my/cargo--root)))
+    (with-temp-buffer
+      (when (zerop (call-process "cargo" nil '(t nil) nil
+                                 "metadata" "--no-deps" "--format-version" "1"))
+        (goto-char (point-min))
+        (let ((json (json-parse-buffer :object-type 'alist :array-type 'list)))
+          (seq-uniq
+           (mapcan (lambda (pkg)
+                     (mapcan (lambda (target)
+                               (when (member "bin" (alist-get 'kind target))
+                                 (list (alist-get 'name target))))
+                             (alist-get 'targets pkg)))
+                   (alist-get 'packages json))))))))
+
+(defun my/cargo-run (bin &optional input)
+  "Run binary BIN with `cargo run --bin'.
+Defaults to the binary of the file you're in (src/bin/day4.rs -> day4).
+With a prefix argument (C-u), also ask for a file to feed to stdin;
+it defaults to input/BIN.txt when that exists."
+  (interactive
+   (let* ((bins (or (my/cargo--bins) (user-error "No binary targets found")))
+          (here (and buffer-file-name (file-name-base buffer-file-name)))
+          (bin (if (cdr bins)
+                   (completing-read "Run binary: " bins nil t nil nil
+                                    (car (member here bins)))
+                 (car bins)))
+          (default-input (expand-file-name (format "input/%s.txt" bin)
+                                           (my/cargo--root))))
+     (list bin
+           (when current-prefix-arg
+             (read-file-name "Stdin from file: " (file-name-directory default-input)
+                             nil t (and (file-exists-p default-input)
+                                        (file-name-nondirectory default-input)))))))
+  (my/cargo (concat "run --bin " (shell-quote-argument bin)
+                    (when input
+                      (concat " < " (shell-quote-argument (expand-file-name input)))))))
+
+(defun my/cargo-run-with-input ()
+  "Run a binary, feeding a file to its stdin."
+  (interactive)
+  (let ((current-prefix-arg '(4)))
+    (call-interactively #'my/cargo-run)))
+
+(defun my/cargo-build  () "cargo build"  (interactive) (my/cargo "build"))
+(defun my/cargo-check  () "cargo check"  (interactive) (my/cargo "check"))
+(defun my/cargo-test   () "cargo test"   (interactive) (my/cargo "test"))
+(defun my/cargo-clippy () "cargo clippy" (interactive) (my/cargo "clippy"))
+(defun my/cargo-fmt    () "cargo fmt"    (interactive) (my/cargo "fmt"))
+(defun my/cargo-release () "cargo build --release" (interactive) (my/cargo "build --release"))
+(defun my/cargo-other (args)
+  "Run any cargo subcommand."
+  (interactive (list (read-string "cargo " nil 'my/cargo-history)))
+  (my/cargo args))
+
+(transient-define-prefix my/cargo-menu ()
+  "Cargo commands for the current project."
+  [["Build"
+    ("b" "build"           my/cargo-build)
+    ("B" "build --release" my/cargo-release)
+    ("c" "check"           my/cargo-check)
+    ("l" "clippy"          my/cargo-clippy)]
+   ["Run & test"
+    ("r" "run"             my/cargo-run)
+    ("R" "run < input file" my/cargo-run-with-input)
+    ("t" "test"            my/cargo-test)]
+   ["Other"
+    ("f" "fmt"             my/cargo-fmt)
+    ("x" "cargo …"         my/cargo-other)
+    ("g" "rerun last"      recompile)]])
+
+(global-set-key (kbd "C-c c") #'my/cargo-menu)
+
+;; C-x p c and M-x compile suggest cargo instead of "make -k" in Rust files.
+(add-hook 'rust-ts-mode-hook
+          (lambda () (setq-local compile-command "cargo build")))
 
 (use-package haskell-mode
   :hook (haskell-mode . interactive-haskell-mode))
