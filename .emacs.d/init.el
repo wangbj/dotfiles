@@ -1,185 +1,215 @@
-;;; init.el --- emacs init.el
-
-;; Work around libgccjit miscalculating the macOS version
-(when (eq system-type 'darwin)
-  (setenv "MACOSX_DEPLOYMENT_TARGET"
-          (or (getenv "MACOSX_DEPLOYMENT_TARGET")
-              (string-trim (shell-command-to-string "sw_vers -productVersion")))))
+;;; init.el --- emacs init.el  -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;;; Emacs init file
+;; Emacs 31 config: Eglot, tree-sitter modes, Corfu, Vertico.
 
 ;;; Code:
 
-;; Performance: bigger GC threshold and process read buffer (recommended by lsp-mode)
-(setq gc-cons-threshold (* 100 1024 1024)
-      read-process-output-max (* 1024 1024))
+;;;; ===========================================================================
+;;;; Packages
+;;;; ===========================================================================
 
-(eval-and-compile
-  (setq load-path
-        (append (delete-dups load-path)
-                '("~/.emacs.d/lisp"))))
+(add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
 
 ;; Keep Custom's auto-generated settings out of this file
 (setq custom-file (locate-user-emacs-file "custom.el"))
 (load custom-file t)
 
 (require 'package)
-(require 'seq)
+(add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)
 
-;; keep the installed packages in .emacs.d
-(setq package-user-dir (expand-file-name "elpa" user-emacs-directory))
+;; Every (use-package foo) installs foo if missing.  Built-in packages say
+;; :ensure nil.  No separate package list to keep in sync anymore.
+(require 'use-package)
+(setq use-package-always-ensure t)
 
-; list the packages you want
-; (use-package and which-key are built into Emacs 30+, so they're not listed)
-(setq package-list '(auctex company flycheck lsp-ui magit forge dap-mode
-                     lsp-mode lsp-haskell rustic
-                     lsp-treemacs exec-path-from-shell))
-
-(add-to-list 'package-archives
-             '("melpa" . "https://melpa.org/packages/") t)
-
-; activate all the packages (in particular autoloads)
-(package-initialize)
-
-; install the missing packages, refreshing the archive first so new ones are found
-(let ((missing (seq-remove #'package-installed-p package-list)))
-  (when missing
-    (package-refresh-contents)
-    (mapc #'package-install missing)))
-
-;; macOS GUI Emacs doesn't inherit your shell's PATH (~/.cargo/bin, ~/.ghcup/bin, ...)
+;; macOS GUI Emacs doesn't inherit your shell's PATH (~/.cargo/bin, ~/.ghcup/bin, ...).
+;; Must run before anything looks for external programs.
 (use-package exec-path-from-shell
   :if (and (display-graphic-p) (eq system-type 'darwin))
   :config
   (setq exec-path-from-shell-shell-name "/bin/bash")
   (exec-path-from-shell-initialize))
 
-(setq inhibit-splash-screen t)
-(setq inhibit-startup-message t)
-(setq make-backup-files nil)
-(setq auto-save-default nil)        ; disable auto-save in every buffer
-;; disable the annoying bell ring
-(setq ring-bell-function 'ignore)
+;;;; ===========================================================================
+;;;; Basics
+;;;; ===========================================================================
 
-(column-number-mode t)
-(line-number-mode t)
+(setq inhibit-startup-screen t
+      make-backup-files nil
+      auto-save-default nil
+      ring-bell-function 'ignore
+      read-process-output-max (* 1024 1024))   ; LSP sends big messages
 
-;; set-language-environment first, so it can't override the settings after it
+(column-number-mode 1)
+(line-number-mode 1)
+
 (set-language-environment 'utf-8)
 (prefer-coding-system 'utf-8)
 (set-default-coding-systems 'utf-8)
 (set-terminal-coding-system 'utf-8)
 (set-keyboard-coding-system 'utf-8)
 
-(use-package flycheck)
-
-(use-package company
-  :config
-  (global-company-mode))
-
-(use-package forge :after magit)
-
-;; magit
-(global-set-key (kbd "C-x g") 'magit-status)
-(global-set-key (kbd "C-x M-g") 'magit-dispatch)   ; magit-dispatch-popup was removed
-
-;;;; ---------------------------------------------------------------------------
-;;;; Project detection: Cargo.toml marks a project root too, not just .git
-;;;; (Emacs 29+; harmless on older versions)
-;;;; ---------------------------------------------------------------------------
-
-(with-eval-after-load 'project
-  (setq project-vc-extra-root-markers '("Cargo.toml")))
-
-;;;; ---------------------------------------------------------------------------
-;;;; LSP: start only inside real projects, never show the import-root dialog
-;;;; ---------------------------------------------------------------------------
-
-(defun my/lsp-maybe ()
-  "Start LSP only for files inside a project. No prompt, no warning otherwise."
-  (when (and buffer-file-name (project-current))
-    (lsp-deferred)))
-
-(defun my/lsp-clear-blocklist ()
-  "Remove every folder from lsp-mode's blocklist (undoes old 'd' answers)."
-  (interactive)
-  (require 'lsp-mode)
-  (let ((session (lsp-session)))
-    (setf (lsp-session-folders-blocklist session) nil)
-    (lsp--persist-session session)
-    (message "LSP blocklist cleared.")))
-
-(use-package lsp-mode
-  :hook ((rustic-mode . my/lsp-maybe)
-         (python-mode . my/lsp-maybe)
-         (haskell-mode . my/lsp-maybe)
-         (haskell-literate-mode . my/lsp-maybe)
-         (c-mode . my/lsp-maybe)
-         (c++-mode . my/lsp-maybe)
-         (objc-mode . my/lsp-maybe)
-         (go-mode . my/lsp-maybe)
-         (lsp-mode . lsp-enable-which-key-integration))
-  :commands (lsp lsp-deferred)
-  :init
-  ;; Accept the detected project root silently -- no i/I/./d/n dialog.
-  (setq lsp-auto-guess-root t)
-  ;; Don't nag about installing servers.
-  (setq lsp-enable-suggest-server-download nil)
-  :config
-  (setq lsp-idle-delay 0.500)
-  )
-
-;; Registers the Haskell language server with lsp-mode
-(use-package lsp-haskell :after lsp-mode)
-
-(add-hook 'haskell-mode-hook 'interactive-haskell-mode)
-
-(use-package lsp-ui :commands lsp-ui-mode)
-(use-package lsp-treemacs :commands lsp-treemacs-errors-list)
-(use-package dap-mode :defer t)
+;; TAB indents, or completes if the line is already indented.
+(setq tab-always-indent 'complete)
 
 (use-package which-key
-  :ensure nil   ; built in since Emacs 30
-  :config
-  (which-key-mode))
+  :ensure nil
+  :config (which-key-mode 1))
 
-;; Project-wide diagnostics count in the modeline
-;; (lsp-diagnostics-modeline-* were renamed to lsp-modeline-diagnostics-*)
-(with-eval-after-load 'lsp-mode
-  (setq lsp-modeline-diagnostics-enable t)
-  (setq lsp-modeline-diagnostics-scope :workspace))
+;;;; ===========================================================================
+;;;; Projects and tree-sitter (built in)
+;;;; ===========================================================================
 
-;; Rustic, LSP
-(require 'rustic)
+;; A Cargo.toml marks a project root too, not just .git.
+(setopt project-vc-extra-root-markers '("Cargo.toml"))
 
-;; Rustic normally starts LSP by itself; let my/lsp-maybe (above) do it instead
-;; so it gets the same project check as every other language.
-(setq rustic-lsp-setup-p nil)
-;; (setq rustic-lsp-client nil)
-(setq rustic-lsp-server 'rust-analyzer)
-;; expand ~ explicitly; the server command is not run through a shell
-(setq lsp-rust-analyzer-server-command
-      (list (expand-file-name "~/.cargo/bin/rust-analyzer")))
-(setq rustic-format-on-save t)
-;; (push 'rustic-clippy flycheck-checkers)
-;; (remove-hook 'rustic-mode-hook 'flycheck-mode)
+;; Emacs 31: use the tree-sitter version of every mode that has one
+;; (rust-ts-mode, python-ts-mode, c-ts-mode, go-ts-mode, ...), and download and
+;; build missing grammars automatically.  Building needs a C compiler
+;; (Xcode command line tools on macOS).
+(setopt treesit-auto-install-grammar 'always
+        treesit-enabled-modes t)
 
-;; Set up AUCTeX and connect it to lsp-mode
+;;;; ===========================================================================
+;;;; Minibuffer completion: Vertico + Orderless + Marginalia + Consult
+;;;; ===========================================================================
+
+(use-package vertico
+  :init (vertico-mode 1))
+
+(use-package savehist                ; remember minibuffer history across sessions
+  :ensure nil
+  :init (savehist-mode 1))
+
+(use-package orderless               ; type words in any order: "buf swi" matches switch-to-buffer
+  :custom
+  (completion-styles '(orderless basic))
+  (completion-category-defaults nil)
+  (completion-category-overrides '((file (styles partial-completion)))))
+
+(use-package marginalia              ; annotations next to candidates
+  :init (marginalia-mode 1))
+
+(use-package consult
+  :bind (("C-x b"   . consult-buffer)
+         ("M-y"     . consult-yank-pop)
+         ("M-g g"   . consult-goto-line)
+         ("M-g i"   . consult-imenu)
+         ("M-g f"   . consult-flymake)
+         ("M-s l"   . consult-line)
+         ("M-s r"   . consult-ripgrep))
+  :custom
+  (xref-show-xrefs-function #'consult-xref)
+  (xref-show-definitions-function #'consult-xref))
+
+;;;; ===========================================================================
+;;;; In-buffer completion: Corfu + Cape
+;;;; ===========================================================================
+
+(use-package corfu
+  :custom
+  (corfu-auto t)                     ; pop up while typing
+  (corfu-auto-delay 0.2)
+  (corfu-auto-prefix 2)
+  (corfu-cycle t)
+  (corfu-popupinfo-delay '(0.5 . 0.2))
+  :init
+  (global-corfu-mode 1)
+  (corfu-popupinfo-mode 1))          ; docs next to the selected candidate
+
+(use-package cape                    ; extra sources: file names, words in open buffers
+  :init
+  (add-hook 'completion-at-point-functions #'cape-file)
+  (add-hook 'completion-at-point-functions #'cape-dabbrev))
+
+;;;; ===========================================================================
+;;;; LSP: Eglot (built in)
+;;;; ===========================================================================
+;; Eglot finds servers on PATH:
+;;   Rust     rust-analyzer               (rustup component add rust-analyzer)
+;;   Python   pylsp / pyright / basedpyright
+;;   C/C++    clangd
+;;   Go       gopls
+;;   Haskell  haskell-language-server-wrapper
+;;   LaTeX    texlab or digestif
+
+(defun my/eglot-format-rust-on-save ()
+  "Format Rust buffers with rust-analyzer (rustfmt) before saving."
+  (when (derived-mode-p 'rust-ts-mode)
+    (add-hook 'before-save-hook #'eglot-format-buffer nil t)))
+
+(use-package eglot
+  :ensure nil
+  :hook (((rust-ts-mode python-ts-mode c-ts-mode c++-ts-mode objc-mode
+           go-ts-mode haskell-mode haskell-literate-mode LaTeX-mode)
+          . eglot-ensure)
+         (eglot-managed-mode . my/eglot-format-rust-on-save))
+  :bind (:map eglot-mode-map
+              ("C-c l r" . eglot-rename)
+              ("C-c l a" . eglot-code-actions)
+              ("C-c l f" . eglot-format-buffer)
+              ("C-c l d" . eldoc-doc-buffer)
+              ("C-c l R" . eglot-reconnect))
+  :custom
+  (eglot-autoshutdown t)                          ; stop the server when its last buffer closes
+  (eglot-events-buffer-config '(:size 0 :format full))) ; no event logging = faster
+
+;; Speed: routes LSP traffic through emacs-lsp-booster (a small Rust program).
+;; Install it once with:  cargo install emacs-lsp-booster
+;; Skipped automatically if the program isn't installed.
+(use-package eglot-booster
+  :vc (:url "https://github.com/jdtsmith/eglot-booster")
+  :after eglot
+  :if (executable-find "emacs-lsp-booster")
+  :custom (eglot-booster-io-only t)   ; Emacs 30+ parses JSON fast itself; boost I/O only
+  :config (eglot-booster-mode 1))
+
+;; Errors: Eglot reports through the built-in Flymake.
+(use-package flymake
+  :ensure nil
+  :bind (:map flymake-mode-map
+              ("M-n" . flymake-goto-next-error)
+              ("M-p" . flymake-goto-prev-error)))
+
+;; Debugger (replaces dap-mode).  M-x dape to start.
+(use-package dape
+  :defer t)
+
+;;;; ===========================================================================
+;;;; Languages
+;;;; ===========================================================================
+
+;; Rust: built-in rust-ts-mode, no package needed.
+;; Build/run with C-x p c (project-compile), e.g. "cargo run".
+
+(use-package haskell-mode
+  :hook (haskell-mode . interactive-haskell-mode))
+
 (use-package tex
   :ensure auctex
-  :hook ((LaTeX-mode . my/lsp-maybe)
-         (LaTeX-mode . turn-on-reftex))
+  :hook (LaTeX-mode . turn-on-reftex)
   :config
-  ;; Recommended AUCTeX settings for parsing documents
-  (setq TeX-auto-save t)
-  (setq TeX-parse-self t)
-  ;; Set XeLaTeX as the default compilation engine
-  (setq-default TeX-engine 'xetex)
-  ;; Force AUCTeX to compile straight to PDF
-  (setq-default TeX-PDF-mode t)
-  ;; Ask for the master file when creating a new document
-  (setq-default TeX-master nil))
+  (setq TeX-auto-save t
+        TeX-parse-self t)
+  (setq-default TeX-engine 'xetex    ; XeLaTeX by default
+                TeX-PDF-mode t       ; compile straight to PDF
+                TeX-master nil))     ; ask for the master file
+
+;;;; ===========================================================================
+;;;; Git
+;;;; ===========================================================================
+
+(use-package magit
+  :bind (("C-x g"   . magit-status)
+         ("C-x M-g" . magit-dispatch)))
+
+(use-package forge
+  :after magit)
+
+;;;; ===========================================================================
+;;;; OCaml (OPAM)
+;;;; ===========================================================================
 
 ;; ## added by OPAM user-setup for emacs / base ## 56ab50dc8996d2bb95e7856a6eddb17b ## you can edit, but keep this line
 (when (file-exists-p "~/.emacs.d/opam-user-setup.el")
