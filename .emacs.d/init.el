@@ -11,18 +11,29 @@
 
 ;;; Code:
 
+;; Performance: bigger GC threshold and process read buffer (recommended by lsp-mode)
+(setq gc-cons-threshold (* 100 1024 1024)
+      read-process-output-max (* 1024 1024))
+
 (eval-and-compile
   (setq load-path
         (append (delete-dups load-path)
                 '("~/.emacs.d/lisp"))))
 
+;; Keep Custom's auto-generated settings out of this file
+(setq custom-file (locate-user-emacs-file "custom.el"))
+(load custom-file t)
+
 (require 'package)
+(require 'seq)
 
 ;; keep the installed packages in .emacs.d
 (setq package-user-dir (expand-file-name "elpa" user-emacs-directory))
 
 ; list the packages you want
-(setq package-list '(auctex company flycheck lsp-ui magit forge dap-mode which-key lsp-mode lsp-haskell rustic use-package))
+(setq package-list '(auctex company flycheck lsp-ui magit forge dap-mode which-key
+                     lsp-mode lsp-haskell rustic use-package
+                     ivy lsp-ivy lsp-treemacs exec-path-from-shell))
 
 (add-to-list 'package-archives
              '("melpa" . "https://melpa.org/packages/") t)
@@ -30,36 +41,41 @@
 ; activate all the packages (in particular autoloads)
 (package-initialize)
 
-; fetch the list of packages available
-(unless package-archive-contents
-  (package-refresh-contents))
+; install the missing packages, refreshing the archive first so new ones are found
+(let ((missing (seq-remove #'package-installed-p package-list)))
+  (when missing
+    (package-refresh-contents)
+    (mapc #'package-install missing)))
 
-; install the missing packages
-(dolist (package package-list)
-  (unless (package-installed-p package)
-    (package-install package)))
+;; macOS GUI Emacs doesn't inherit your shell's PATH (~/.cargo/bin, ~/.ghcup/bin, ...)
+(use-package exec-path-from-shell
+  :if (and (display-graphic-p) (eq system-type 'darwin))
+  :config
+  (setq exec-path-from-shell-shell-name "/bin/bash")
+  (exec-path-from-shell-initialize))
 
 (setq inhibit-splash-screen t)
 (setq inhibit-startup-message t)
 (setq make-backup-files nil)
-(auto-save-mode -1)
+(setq auto-save-default nil)        ; disable auto-save in every buffer
 ;; disable the annoying bell ring
 (setq ring-bell-function 'ignore)
 
 (column-number-mode t)
 (line-number-mode t)
 
+;; set-language-environment first, so it can't override the settings after it
+(set-language-environment 'utf-8)
 (prefer-coding-system 'utf-8)
 (set-default-coding-systems 'utf-8)
 (set-terminal-coding-system 'utf-8)
 (set-keyboard-coding-system 'utf-8)
-(set-language-environment 'utf-8)
-
-(when (and (display-graphic-p) (eq system-type 'darwin))
-  (with-eval-after-load 'exec-path-from-shell
-    (exec-path-from-shell-setenv "SHELL" "/bin/bash")))
 
 (use-package flycheck)
+
+(use-package company
+  :config
+  (global-company-mode))
 
 (use-package forge :after magit)
 
@@ -113,12 +129,15 @@
   (setq lsp-idle-delay 0.500)
   )
 
+;; Registers the Haskell language server with lsp-mode
+(use-package lsp-haskell :after lsp-mode)
+
 (add-hook 'haskell-mode-hook 'interactive-haskell-mode)
 
 (use-package lsp-ui :commands lsp-ui-mode)
 (use-package lsp-ivy :commands lsp-ivy-workspace-symbol)
 (use-package lsp-treemacs :commands lsp-treemacs-errors-list)
-(use-package dap-mode)
+(use-package dap-mode :defer t)
 
 (use-package which-key
   :config
@@ -161,21 +180,10 @@
   ;; Ask for the master file when creating a new document
   (setq-default TeX-master nil))
 
-(provide 'init)
-(custom-set-variables
- ;; custom-set-variables was added by Custom.
- ;; If you edit it by hand, you could mess it up, so be careful.
- ;; Your init file should contain only one such instance.
- ;; If there is more than one, they won't work right.
- '(package-selected-packages
-   '(auctex company dap-mode flycheck forge lsp-haskell lsp-ui rustic)))
-(custom-set-faces
- ;; custom-set-faces was added by Custom.
- ;; If you edit it by hand, you could mess it up, so be careful.
- ;; Your init file should contain only one such instance.
- ;; If there is more than one, they won't work right.
- )
 ;; ## added by OPAM user-setup for emacs / base ## 56ab50dc8996d2bb95e7856a6eddb17b ## you can edit, but keep this line
 (when (file-exists-p "~/.emacs.d/opam-user-setup.el")
   (require 'opam-user-setup "~/.emacs.d/opam-user-setup.el"))
 ;; ## end of OPAM user-setup addition for emacs / base ## keep this line
+
+(provide 'init)
+;;; init.el ends here
