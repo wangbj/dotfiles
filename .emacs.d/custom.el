@@ -6,7 +6,7 @@
  ;; If there is more than one, they won't work right.
  '(package-selected-packages
    '(auctex cape consult corfu dape exec-path-from-shell forge haskell-mode
-     magit marginalia orderless vertico))
+     magit marginalia orderless tuareg vertico))
  '(package-vc-selected-packages
    '((eglot-booster :url "https://github.com/jdtsmith/eglot-booster"))))
 (custom-set-faces

@@ -135,6 +135,7 @@
 ;;   Go       gopls
 ;;   Haskell  haskell-language-server-wrapper
 ;;   LaTeX    texlab or digestif
+;;   OCaml    ocamllsp                    (opam install ocaml-lsp-server)
 
 (defun my/eglot-format-rust-on-save ()
   "Format Rust buffers with rust-analyzer (rustfmt) before saving."
@@ -144,7 +145,8 @@
 (use-package eglot
   :ensure nil
   :hook (((rust-ts-mode python-ts-mode c-ts-mode c++-ts-mode objc-mode
-           go-ts-mode haskell-mode haskell-literate-mode LaTeX-mode)
+           go-ts-mode haskell-mode haskell-literate-mode LaTeX-mode
+           tuareg-mode)
           . eglot-ensure)
          (eglot-managed-mode . my/eglot-format-rust-on-save))
   :bind (:map eglot-mode-map
@@ -297,6 +299,11 @@ it defaults to input/BIN.txt when that exists."
 (use-package haskell-mode
   :hook (haskell-mode . interactive-haskell-mode))
 
+;; OCaml: tuareg for editing, Eglot + ocamllsp for everything else.
+;; (Replaces OPAM's generated opam-user-setup.el.)
+(use-package tuareg
+  :defer t)
+
 (use-package tex
   :ensure auctex
   :hook (LaTeX-mode . turn-on-reftex)
@@ -317,15 +324,6 @@ it defaults to input/BIN.txt when that exists."
 
 (use-package forge
   :after magit)
-
-;;;; ===========================================================================
-;;;; OCaml (OPAM)
-;;;; ===========================================================================
-
-;; ## added by OPAM user-setup for emacs / base ## 56ab50dc8996d2bb95e7856a6eddb17b ## you can edit, but keep this line
-(when (file-exists-p "~/.emacs.d/opam-user-setup.el")
-  (require 'opam-user-setup "~/.emacs.d/opam-user-setup.el"))
-;; ## end of OPAM user-setup addition for emacs / base ## keep this line
 
 (provide 'init)
 ;;; init.el ends here
